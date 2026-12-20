@@ -158,7 +158,7 @@ async function copySeasonRecords(table,title,league){
   let payload={...row};delete payload.id;delete payload.created_at;delete payload.updated_at;payload.season=target;
   if(league){const exists=await db.from(table).select('id').eq('season',target).eq('team_name',row.team_name).maybeSingle();if(exists.data){skipped++;continue}/* New season starts with a clean table: carry club identity only, never prior-season performance. */for(const k of ['played','won','drawn','lost','goals_for','goals_against','goal_difference','points'])payload[k]=0;payload.position=null;}
   else {const exists=await db.from(table).select('id').eq('season',target).eq('full_name',row.full_name).maybeSingle();if(exists.data){skipped++;continue}}
-  const {error}=await db.from(table).insert(payload);if(error){toast(`Copy stopped: ${error.message}. ${copied} copied.`);return}copied++;
+  const {error}=await db.from(table).insert(payload);if(error){const detail=table==='players'&&String(error.message||'').includes('players_shirt_number_key')?'The database still enforces shirt numbers as globally unique. Run the supplied SQL fix so shirt numbers are unique per season, then retry.':error.message;toast(`Copy stopped: ${detail}. ${copied} copied.`);return}copied++;
  }
  toast(`${copied} copied to ${target}; ${skipped} already existed. ${league?'Edit promoted/relegated clubs in the destination season.':'No player statistics were copied.'}`);selectedSeason=target;await renderManager(table)
 }
