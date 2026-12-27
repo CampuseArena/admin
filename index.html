@@ -69,7 +69,7 @@ const configs={
  club_settings:{title:'Club settings',desc:'Manage optional club metadata as key/value settings.',fields:[
  ['setting_key','Setting key','text',true],['setting_value','Setting value','textarea',true]],columns:['setting_key','setting_value']}
 };
-const navItems=[['dashboard','Overview'],['club_seasons','Seasons'],['site_content','Website content'],['news','Latest news'],['fixtures','Fixtures & results'],['players','Squad players'],['player_statistics','Player statistics'],['coaching_staff','Coaching team'],['competitions','Competitions'],['league_standings','League table'],['gallery','Gallery'],['club_settings','Club settings']];
+const navItems=[['dashboard','Overview'],['club_seasons','Seasons'],['site_content','Website content'],['news','Latest news'],['fixtures','Fixtures & results'],['players','Squad players'],['player_statistics','Player statistics'],['coaching_staff','Coaching team'],['competitions','Competitions'],['league_standings','League table'],['gallery','Gallery'],['stars_xtra','Stars Xtra'],['club_settings','Club settings']];
 const $=id=>document.getElementById(id);
 function toast(msg){$('toast').textContent=msg;$('toast').classList.remove('hidden');setTimeout(()=>$('toast').classList.add('hidden'),3000)}
 function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
@@ -79,7 +79,7 @@ async function verifyAdmin(user){let {data,error}=await db.from('admin_users').s
 async function boot(){let {data}=await db.auth.getSession();if(data.session)await verifyAdmin(data.session.user)}
 $('loginBtn').onclick=login;$('password').addEventListener('keydown',e=>{if(e.key==='Enter')login()});$('logoutBtn').onclick=async()=>{await db.auth.signOut();location.reload()};
 function buildNav(){$('nav').innerHTML=navItems.map(([id,label])=>`<button data-id="${id}" class="${id===currentSection?'active':''}">${label}</button>`).join('');$('nav').querySelectorAll('button').forEach(b=>b.onclick=()=>showSection(b.dataset.id))}
-function showSection(id){currentSection=id;editingId=null;buildNav();if(id==='dashboard'){ $('pageTitle').textContent='Dashboard';renderDashboard();return}let c=configs[id];$('pageTitle').textContent=c.title;renderManager(id)}
+function showSection(id){currentSection=id;editingId=null;buildNav();if(id==='dashboard'){ $('pageTitle').textContent='Dashboard';renderDashboard();return}if(id==='stars_xtra'){$('pageTitle').textContent='Stars Xtra Management';renderStarsXtra();return}let c=configs[id];$('pageTitle').textContent=c.title;renderManager(id)}
 
 const contentGroups=[
  ['Homepage / hero',[['hero_kicker','Hero small label'],['hero_title','Hero main title (use | to highlight second line)'],['hero_copy','Hero introduction'],['hero_background_url','Hero background image URL'],['hero_primary_text','First hero button'],['hero_secondary_text','Second hero button'],['hero_stat_1_value','Hero stat 1 value'],['hero_stat_1_label','Hero stat 1 label'],['hero_stat_2_value','Hero stat 2 value'],['hero_stat_2_label','Hero stat 2 label'],['hero_stat_3_value','Hero stat 3 value'],['hero_stat_3_label','Hero stat 3 label'],['ticker_text','Ticker phrases (separate with |)']]],
@@ -106,6 +106,36 @@ async function saveWebsiteContent(){
  const {error}=await db.from('site_content').upsert(rows,{onConflict:'key'});
  if(error){toast('Save failed: '+error.message);return}
  toast('Website content saved. Refresh the public site to view changes.');await renderWebsiteContent();
+}
+
+async function renderStarsXtra(){
+ const keys=['merchandise_title','merchandise_copy','merchandise_button','merchandise_image_url','merchandise_modal_title','merchandise_modal_message','tickets_title','tickets_copy','tickets_button','tickets_image_url','tickets_modal_title','tickets_modal_message','stars_tv_title','stars_tv_copy','stars_tv_button','stars_tv_image_url','stars_tv_modal_title','stars_tv_modal_message'];
+ const {data,error}=await db.from('site_content').select('key,value').in('key',keys);
+ if(error){$('content').innerHTML=`<div class="panel"><h2>Stars Xtra</h2><p style="color:var(--red)">${esc(error.message)}</p></div>`;return}
+ const v=Object.fromEntries((data||[]).map(x=>[x.key,x.value||'']));
+ const cards=[['merchandise','Merchandise','merchandise'],['tickets','Tickets','tickets'],['stars_tv','Stars TV','stars_tv']];
+ $('content').innerHTML=`<div class="panel"><div class="panel-head"><div><h2>Stars Xtra content</h2><p>Update the three Stars Xtra cards shown in the mobile app and public website. Images are uploaded to the existing club-gallery storage bucket and saved centrally in site_content.</p></div><span class="pill">Shared content</span></div>
+ <div class="grid">${cards.map(([id,label,prefix])=>`<section class="panel" style="min-width:0"><div class="panel-head"><h2>${label}</h2></div>
+ <div class="field"><label>Card title</label><input data-xtra-key="${prefix}_title" value="${esc(v[prefix+'_title']||label)}"></div>
+ <div class="field"><label>Description</label><textarea data-xtra-key="${prefix}_copy">${esc(v[prefix+'_copy']||'')}</textarea></div>
+ <div class="field"><label>Button / status text</label><input data-xtra-key="${prefix}_button" value="${esc(v[prefix+'_button']||(prefix==='stars_tv'?'Watch soon':'Coming soon'))}"></div>
+ <div class="field wide"><label>Image URL</label><input data-xtra-key="${prefix}_image_url" id="xtra_url_${prefix}" value="${esc(v[prefix+'_image_url']||'')}" placeholder="Paste image URL or upload below"></div>
+ <div class="field wide"><label>Upload / replace image</label><input type="file" accept="image/*" id="xtra_file_${prefix}"><div class="help">Choose a JPG, PNG or WebP image. Uploading a new image replaces the saved image for this card.</div></div>
+ <div class="field wide"><label>Popup heading</label><input data-xtra-key="${prefix}_modal_title" value="${esc(v[prefix+'_modal_title']||'')}" placeholder="Optional"></div>
+ <div class="field wide"><label>Popup message</label><textarea data-xtra-key="${prefix}_modal_message">${esc(v[prefix+'_modal_message']||'')}</textarea></div>
+ <div class="field wide"><img id="xtra_preview_${prefix}" src="${esc(v[prefix+'_image_url']||'')}" alt="${label} preview" style="width:100%;max-height:190px;object-fit:cover;border-radius:14px;${v[prefix+'_image_url']?'':'display:none'}"></div></section>`).join('')}</div>
+ <div class="toolbar"><button class="btn" onclick="saveStarsXtra()">Save and publish Stars Xtra</button><button class="btn secondary" onclick="renderStarsXtra()">Discard changes</button></div>
+ <p class="help">Changes are saved in Supabase. The app and public website will display the latest saved content when refreshed. Existing player, fixture, competition and season records are not changed.</p></div>`;
+ for(const [,label,prefix] of cards){const input=$('xtra_url_'+prefix),preview=$('xtra_preview_'+prefix);input.addEventListener('input',()=>{preview.src=input.value;preview.style.display=input.value?'block':'none'});}
+}
+async function saveStarsXtra(){
+ const prefixes=['merchandise','tickets','stars_tv'];
+ try{
+  for(const prefix of prefixes){const file=$('xtra_file_'+prefix)?.files?.[0];if(file){const url=await uploadImage(file,'club-gallery');$('xtra_url_'+prefix).value=url;}}
+  const rows=[...document.querySelectorAll('[data-xtra-key]')].map(el=>({key:el.dataset.xtraKey,value:el.value.trim(),label:el.previousElementSibling?.textContent||el.dataset.xtraKey,updated_at:new Date().toISOString()}));
+  const {error}=await db.from('site_content').upsert(rows,{onConflict:'key'});if(error)throw error;
+  toast('Stars Xtra saved and published.');await renderStarsXtra();
+ }catch(e){toast('Stars Xtra save failed: '+e.message)}
 }
 
 const clubSettingFields=[
