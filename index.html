@@ -109,7 +109,7 @@ async function saveWebsiteContent(){
 }
 
 async function renderStarsXtra(){
- const keys=['merchandise_title','merchandise_copy','merchandise_button','merchandise_image_url','merchandise_modal_title','merchandise_modal_message','tickets_title','tickets_copy','tickets_button','tickets_image_url','tickets_modal_title','tickets_modal_message','stars_tv_title','stars_tv_copy','stars_tv_button','stars_tv_image_url','stars_tv_modal_title','stars_tv_modal_message'];
+ const keys=['merchandise_title','merchandise_copy','merchandise_button','merchandise_image_url','merchandise_modal_title','merchandise_modal_message','merchandise_link','tickets_title','tickets_copy','tickets_button','tickets_image_url','tickets_modal_title','tickets_modal_message','tickets_link','stars_tv_title','stars_tv_copy','stars_tv_button','stars_tv_image_url','stars_tv_modal_title','stars_tv_modal_message','stars_tv_link'];
  const {data,error}=await db.from('site_content').select('key,value').in('key',keys);
  if(error){$('content').innerHTML=`<div class="panel"><h2>Stars Xtra</h2><p style="color:var(--red)">${esc(error.message)}</p></div>`;return}
  const v=Object.fromEntries((data||[]).map(x=>[x.key,x.value||'']));
@@ -123,6 +123,7 @@ async function renderStarsXtra(){
  <div class="field wide"><label>Upload / replace image</label><input type="file" accept="image/*" id="xtra_file_${prefix}"><div class="help">Choose a JPG, PNG or WebP image. Uploading a new image replaces the saved image for this card.</div></div>
  <div class="field wide"><label>Popup heading</label><input data-xtra-key="${prefix}_modal_title" value="${esc(v[prefix+'_modal_title']||'')}" placeholder="Optional"></div>
  <div class="field wide"><label>Popup message</label><textarea data-xtra-key="${prefix}_modal_message">${esc(v[prefix+'_modal_message']||'')}</textarea></div>
+  <div class="field wide"><label>Action link (optional)</label><input data-xtra-key="${prefix}_link" value="${esc(v[prefix+'_link']||'')}" placeholder="https://..."></div>
  <div class="field wide"><img id="xtra_preview_${prefix}" src="${esc(v[prefix+'_image_url']||'')}" alt="${label} preview" style="width:100%;max-height:190px;object-fit:cover;border-radius:14px;${v[prefix+'_image_url']?'':'display:none'}"></div></section>`).join('')}</div>
  <div class="toolbar"><button class="btn" onclick="saveStarsXtra()">Save and publish Stars Xtra</button><button class="btn secondary" onclick="renderStarsXtra()">Discard changes</button></div>
  <p class="help">Changes are saved in Supabase. The app and public website will display the latest saved content when refreshed. Existing player, fixture, competition and season records are not changed.</p></div>`;
