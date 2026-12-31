@@ -212,17 +212,92 @@ async function copySeasonRecords(table,title,league){
  toast(`${copied} copied to ${target}; ${skipped} already existed. ${league?'Edit promoted/relegated clubs in the destination season.':'No player statistics were copied.'}`);selectedSeason=target;await renderManager(table)
 }
 async function renderLeagueResultsEditor(){
- const panel=document.createElement('div');panel.className='panel league-results-panel';panel.id='leagueResultsPanel';panel.innerHTML=`<div class="panel-head"><div><div class="eyebrow">QUICK RESULT ENTRY</div><h2>Publish a match result</h2><p>Select a registered competition and its teams. The saved result feeds the relevant league or group table.</p></div><span class="pill">Completed match</span></div><form id="leagueResultForm"><div class="grid"><div class="field"><label>Season</label><select name="season" id="resultSeason" required><option value="">Choose season</option></select></div><div class="field"><label>Competition</label><select name="competition_id" id="resultCompetition" required><option value="">Choose competition</option></select></div><div class="field"><label>Tournament group (optional)</label><input name="competition_group" placeholder="Group A / Group B"></div><div class="field"><label>Match date</label><input name="match_date" type="date"></div><div class="field"><label>Home team</label><select name="home_team" id="resultHome" required><option value="">Choose home team</option></select></div><div class="field"><label>Away team</label><select name="away_team" id="resultAway" required><option value="">Choose away team</option></select></div><div class="field"><label>Home goals</label><input name="home_score" type="number" min="0" step="1" required></div><div class="field"><label>Away goals</label><input name="away_score" type="number" min="0" step="1" required></div><div class="field wide"><label>Venue (optional)</label><input name="venue" placeholder="Match venue"></div></div><div class="toolbar" style="margin-top:16px"><button class="btn" type="submit">＋ Save result</button></div><p class="help">For a knockout match, use Fixtures & results and enter its round in Tournament round / stage (e.g. Quarter-final, Semi-final, Final). This quick form is for league and group-stage results.</p></form>`;
- const content=$('content');content.appendChild(panel);
- const [{data:teams,error:teamErr},{data:competitions,error:compErr},seasonRows]=await Promise.all([db.from('league_standings').select('team_name,competition_name,season').order('team_name'),db.from('competitions').select('id,name,season,format').order('name'),getSeasonRows()]);
- if(teamErr){toast('Could not load league teams: '+teamErr.message);return}if(compErr){toast('Could not load competitions: '+compErr.message);return}
+ const panel=document.createElement('div');panel.className='panel league-results-panel';panel.id='leagueResultsPanel';
+ panel.innerHTML=`<div class="panel-head"><div><div class="eyebrow">QUICK RESULT ENTRY</div><h2>Publish a match result</h2><p>Choose the season, then its competition. Teams are loaded from that competition's registered league or tournament groups.</p></div><span class="pill">Completed match</span></div>
+ <form id="leagueResultForm"><div class="grid">
+ <div class="field"><label>Season</label><select name="season" id="resultSeason" required><option value="">Choose season</option></select></div>
+ <div class="field"><label>Competition</label><select name="competition_id" id="resultCompetition" required><option value="">Choose competition</option></select></div>
+ <div class="field" id="resultGroupWrap"><label>Tournament group (if applicable)</label><select name="competition_group" id="resultGroup"><option value="">Choose group / not applicable</option></select></div>
+ <div class="field"><label>Match date</label><input name="match_date" type="date" required></div>
+ <div class="field"><label>Home team</label><select name="home_team" id="resultHome" required><option value="">Choose competition first</option></select></div>
+ <div class="field"><label>Away team</label><select name="away_team" id="resultAway" required><option value="">Choose competition first</option></select></div>
+ <div class="field"><label>Home goals</label><input name="home_score" type="number" min="0" step="1" required></div>
+ <div class="field"><label>Away goals</label><input name="away_score" type="number" min="0" step="1" required></div>
+ <div class="field wide"><label>Venue (optional)</label><input name="venue" placeholder="Match venue"></div></div>
+ <div class="toolbar" style="margin-top:16px"><button class="btn" id="saveQuickResult" type="submit">＋ Save result</button></div>
+ <p class="help" id="resultHelp">Select a season and competition to load registered teams.</p></form>`;
+ $('content').appendChild(panel);
+ const [compRes,seasonRows,leagueRes,groupRes,fixtureRes]=await Promise.all([
+  db.from('competitions').select('id,name,season,format,category,is_published').order('name'),
+  getSeasonRows(),
+  db.from('league_standings').select('team_name,team_logo,competition_name,season'),
+  db.from('competition_group_standings').select('team_name,team_logo,competition_name,group_name,season'),
+  db.from('fixtures').select('id,home_team,away_team,competition,competition_id,competition_group,season,match_date,status')
+ ]);
+ if(compRes.error){toast('Could not load competitions: '+compRes.error.message);return}
+ if(leagueRes.error){toast('Could not load league teams: '+leagueRes.error.message);return}
+ const competitions=(compRes.data||[]).filter(c=>c.is_published!==false);
+ const leagueTeams=leagueRes.data||[], groupTeams=groupRes.error?[]:(groupRes.data||[]), existingFixtures=fixtureRes.error?[]:(fixtureRes.data||[]);
  $('resultSeason').innerHTML='<option value="">Choose season</option>'+(seasonRows||[]).map(x=>`<option value="${esc(x.name)}" ${x.name===selectedSeason?'selected':''}>${esc(x.name)}${x.is_current?' · CURRENT':''}</option>`).join('');
- const fillCompetitions=()=>{const season=$('resultSeason').value;const list=(competitions||[]).filter(c=>!c.season||String(c.season)===String(season));$('resultCompetition').innerHTML='<option value="">Choose competition</option>'+list.map(c=>`<option value="${esc(c.id)}">${esc(c.name)}${c.format?' · '+esc(c.format):''}</option>`).join('');fillTeams()};
- const fillTeams=()=>{const season=$('resultSeason').value,cid=$('resultCompetition').value,c=(competitions||[]).find(x=>String(x.id)===String(cid));const list=(teams||[]).filter(t=>String(t.season)===String(season)&&(!c||String(t.competition_name).toLowerCase()===String(c.name).toLowerCase()));for(const id of ['resultHome','resultAway'])$(id).innerHTML='<option value="">Choose '+(id==='resultHome'?'home':'away')+' team</option>'+list.map(t=>`<option>${esc(t.team_name)}</option>`).join('')};
- $('resultSeason').addEventListener('change',fillCompetitions);$('resultCompetition').addEventListener('change',fillTeams);fillCompetitions();
- $('leagueResultForm').onsubmit=async e=>{e.preventDefault();const fd=new FormData(e.target),cid=String(fd.get('competition_id')||''),comp=(competitions||[]).find(x=>String(x.id)===cid),home=String(fd.get('home_team')),away=String(fd.get('away_team'));if(!comp){toast('Choose a registered competition.');return}if(home===away){toast('Home and away teams must be different.');return}const group=String(fd.get('competition_group')||'').trim()||null;const record={season:String(fd.get('season')||'').trim(),home_team:home,away_team:away,competition_id:cid,competition:comp.name,competition_group:group,competition_stage:group?'Group Stage':'League',match_date:fd.get('match_date')?new Date(fd.get('match_date')+'T12:00:00').toISOString():new Date().toISOString(),venue:fd.get('venue')||null,home_score:Number(fd.get('home_score')),away_score:Number(fd.get('away_score')),status:'Completed'};const {error}=await db.from('fixtures').insert(record);if(error){toast('Could not save result: '+error.message);return}toast('Result saved. Refreshing standings…');selectedSeason=record.season;await renderManager('league_standings')};
+ const seasonKey=v=>{const m=String(v||'').toUpperCase().match(/20\d{2}[A-Z]?/);return m?m[0]:String(v||'').trim().toLowerCase()};
+ const sameSeason=(a,b)=>!!seasonKey(a)&&seasonKey(a)===seasonKey(b);
+ const option=(v,label)=>`<option value="${esc(v)}">${esc(label)}</option>`;
+ const resetTeams=msg=>{for(const id of ['resultHome','resultAway'])$(id).innerHTML=option('',msg)};
+ const fillCompetitions=()=>{
+  const season=$('resultSeason').value;
+  const list=competitions.filter(c=>sameSeason(c.season,season));
+  $('resultCompetition').innerHTML=option('','Choose competition')+list.map(c=>option(c.id,`${c.name} · ${c.category||c.format||'Competition'}`)).join('');
+  $('resultGroup').innerHTML=option('','Choose group / not applicable');resetTeams('Choose competition first');$('resultHelp').textContent=list.length?'Now choose a competition to load its registered teams.':'No competitions are registered for this season. Create one in Competitions & formats.';
+ };
+ const fillTeams=()=>{
+  const season=$('resultSeason').value,cid=$('resultCompetition').value,c=competitions.find(x=>String(x.id)===String(cid));
+  resetTeams('Loading teams…');$('resultGroup').innerHTML=option('','Choose group / not applicable');
+  if(!c){resetTeams('Choose competition first');return}
+  const same=(x)=>sameSeason(x.season,season)&&String(x.competition_name||'').trim().toLowerCase()===String(c.name||'').trim().toLowerCase();
+  const isTournament=/tournament/i.test(String(c.category||''))||/tournament/i.test(String(c.format||''));
+  let rows=isTournament?groupTeams.filter(same):leagueTeams.filter(same);
+  // Legacy fallback: use teams already appearing in fixtures linked to this competition.
+  if(!rows.length){
+   const seen=new Map();
+   existingFixtures.filter(f=>sameSeason(f.season,season)&&(String(f.competition_id||'')===String(c.id)||String(f.competition||'').trim().toLowerCase()===String(c.name||'').trim().toLowerCase())).forEach(f=>[f.home_team,f.away_team].forEach(n=>{if(n&&!seen.has(n))seen.set(n,{team_name:n})}));
+   rows=[...seen.values()];
+  }
+  const unique=[...new Map(rows.filter(x=>x.team_name).map(x=>[String(x.team_name).trim(),x])).values()].sort((x,y)=>String(x.team_name).localeCompare(String(y.team_name)));
+  if(isTournament){
+   const groups=[...new Set(rows.map(x=>String(x.group_name||'').trim()).filter(Boolean))].sort();
+   $('resultGroup').innerHTML=option('','Choose group')+groups.map(g=>option(g,g)).join('');
+   $('resultGroupWrap').style.display=groups.length?'':'none';
+  }else $('resultGroupWrap').style.display='none';
+  const applyGroup=()=>{
+   const group=$('resultGroup').value;
+   let selected=unique;
+   if(isTournament&&group)selected=unique.filter(x=>String(x.group_name||'')===group);
+   const html=option('',selected.length?'Choose team':'No registered teams found')+selected.map(x=>option(x.team_name,x.team_name)).join('');
+   $('resultHome').innerHTML=html;$('resultAway').innerHTML=html;
+   $('resultHelp').textContent=selected.length?`${selected.length} team(s) loaded for ${c.name}. Select the teams and enter the score.`:`No teams are registered for ${c.name} in ${season}. Register ${isTournament?'the teams under Tournament groups':'the clubs under League teams & table'} first.`;
+  };
+  $('resultGroup').onchange=applyGroup;applyGroup();
+ };
+ $('resultSeason').onchange=fillCompetitions;$('resultCompetition').onchange=fillTeams;fillCompetitions();
+ $('leagueResultForm').onsubmit=async e=>{
+  e.preventDefault();const btn=$('saveQuickResult');btn.disabled=true;btn.textContent='Saving…';
+  try{
+   const fd=new FormData(e.target),cid=String(fd.get('competition_id')||''),comp=competitions.find(x=>String(x.id)===cid);
+   const home=String(fd.get('home_team')||''),away=String(fd.get('away_team')||''),season=String(fd.get('season')||'');
+   if(!comp||!season)throw new Error('Choose a season and competition.');
+   if(!home||!away)throw new Error('Choose both teams. If the list is empty, register the teams for this competition first.');
+   if(home===away)throw new Error('Home and away teams must be different.');
+   const isTournament=/tournament/i.test(String(comp.category||''))||/tournament/i.test(String(comp.format||''));
+   const group=String(fd.get('competition_group')||'').trim()||null;
+   const record={season,home_team:home,away_team:away,competition_id:cid,competition:comp.name,competition_group:group,competition_stage:isTournament?(group?'Group Stage':'Knockout'):'League',match_date:new Date(fd.get('match_date')+'T12:00:00').toISOString(),venue:String(fd.get('venue')||'').trim()||null,home_score:Number(fd.get('home_score')),away_score:Number(fd.get('away_score')),status:'Completed'};
+   const sameDay=v=>{if(!v)return '';const d=new Date(v);return isNaN(d)?String(v).slice(0,10):d.toISOString().slice(0,10)};
+   const existing=existingFixtures.find(f=>String(f.season||'')===season&&String(f.competition_id||'')===cid&&String(f.home_team||'')===home&&String(f.away_team||'')===away&&sameDay(f.match_date)===sameDay(record.match_date));
+   const saved=existing?await db.from('fixtures').update(record).eq('id',existing.id):await db.from('fixtures').insert(record);
+   if(saved.error)throw saved.error;
+   toast(existing?'Existing fixture updated with the result.':'Result published as a new match.');selectedSeason=season;await renderManager(isTournament?'competition_group_standings':'league_standings');
+  }catch(err){toast('Could not publish result: '+(err.message||err))}finally{btn.disabled=false;btn.textContent='＋ Save result'}
+ };
 }
-
 function filterRows(){let q=$('tableSearch').value.toLowerCase();$('rows').querySelectorAll('tr').forEach(tr=>tr.style.display=tr.innerText.toLowerCase().includes(q)?'':'none')}
 function newRecord(t){editingId=null;openEditor(t,{season:selectedSeason||''})}
 function editRecord(t,id){let r=records.find(x=>String(x.id)===String(id));editingId=id;openEditor(t,r||{})}
